@@ -3,16 +3,24 @@ import { useEffect } from 'react';
 export default function useFadeObserver() {
   useEffect(() => {
     const els = document.querySelectorAll('.fade:not(.vis)');
-    const obs = new IntersectionObserver((entries) => {
-      entries.forEach((e, i) => {
-        if (e.isIntersecting) {
-          setTimeout(() => e.target.classList.add('vis'), i * 75);
-        }
-      });
-    }, { threshold: 0.08 });
+    if (!('IntersectionObserver' in window)) {
+      els.forEach((el) => el.classList.add('vis'));
+      return undefined;
+    }
 
-    els.forEach(el => obs.observe(el));
+    const obs = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry, i) => {
+          if (entry.isIntersecting) {
+            setTimeout(() => entry.target.classList.add('vis'), i * 60);
+            obs.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.08 }
+    );
 
+    els.forEach((el) => obs.observe(el));
     return () => obs.disconnect();
-  });
+  }, []);
 }

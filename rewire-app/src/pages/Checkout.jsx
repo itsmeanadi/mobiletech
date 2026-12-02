@@ -3,7 +3,9 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 
-const stripePromise = loadStripe('pk_test_51TU92FAQ1kEgk6MPplsFyP6dyjZ3zRDDdrbFpF6U4KlhIPxmanytf755yHLkBbpSgjXrhaqbMQLPT2nGcHqfMiMQ001HfjMpq3');
+const stripePromise = loadStripe(
+  'pk_test_51TU92FAQ1kEgk6MPplsFyP6dyjZ3zRDDdrbFpF6U4KlhIPxmanytf755yHLkBbpSgjXrhaqbMQLPT2nGcHqfMiMQ001HfjMpq3'
+);
 
 const CheckoutForm = ({ amount, planName }) => {
   const stripe = useStripe();
@@ -23,18 +25,18 @@ const CheckoutForm = ({ amount, planName }) => {
     const { error, paymentIntent } = await stripe.confirmPayment({
       elements,
       confirmParams: {
-        return_url: window.location.origin + "/recycler?payment=success", 
+        return_url: `${window.location.origin}/recycler?payment=success`,
       },
-      redirect: 'if_required' 
+      redirect: 'if_required',
     });
 
     if (error) {
       setMessage(error.message);
       setIsError(true);
     } else if (paymentIntent && paymentIntent.status === 'succeeded') {
-      setMessage("Payment successful! Your plan is now active.");
+      setMessage('Test payment succeeded in Stripe sandbox mode.');
       setIsError(false);
-      setTimeout(() => navigate('/recycler'), 3000);
+      setTimeout(() => navigate('/recycler'), 2500);
     }
 
     setIsProcessing(false);
@@ -42,61 +44,87 @@ const CheckoutForm = ({ amount, planName }) => {
 
   return (
     <form onSubmit={handleSubmit} className="checkout-card">
-      <h2 className="checkout-title">Secure Checkout</h2>
-      <p className="checkout-sub">Complete your subscription to {planName}</p>
-      
+      <div className="demo-pill" style={{ marginBottom: '12px' }}>
+        Stripe Test Mode Only
+      </div>
+      <h2 className="checkout-title">Prototype Checkout</h2>
+      <p className="checkout-sub">Illustrative partner tier preview: {planName}</p>
+
       <div className="checkout-summary">
-        <div className="cs-row"><span>Plan</span><span>{planName}</span></div>
-        <div className="cs-row"><span>Duration</span><span>Monthly</span></div>
-        <div className="cs-row"><span>Total Amount</span><span>₹{amount.toLocaleString('en-IN')}</span></div>
+        <div className="cs-row">
+          <span>Selected Tier</span>
+          <span>{planName}</span>
+        </div>
+        <div className="cs-row">
+          <span>Billing Cycle</span>
+          <span>Monthly (Demo)</span>
+        </div>
+        <div className="cs-row">
+          <span>Test Amount</span>
+          <span>₹{amount.toLocaleString('en-IN')}</span>
+        </div>
       </div>
 
       <div className="stripe-element-container">
         <PaymentElement />
       </div>
-      
-      <button 
-        disabled={isProcessing || !stripe || !elements} 
-        className="btn btn-teal checkout-btn"
-      >
-        {isProcessing ? "Processing..." : `Pay ₹${amount.toLocaleString('en-IN')}`}
+
+      <button disabled={isProcessing || !stripe || !elements} className="btn btn-teal checkout-btn">
+        {isProcessing ? 'Processing...' : `Test Pay ₹${amount.toLocaleString('en-IN')}`}
       </button>
 
-      <div className="test-card-hint" style={{marginTop: '16px', fontSize: '12px', color: 'var(--tl)', textAlign: 'center'}}>
-        Testing? Use 4242 4242 4242 4242 as the card number.
+      <div style={{ marginTop: '14px', fontSize: '12px', color: 'var(--text-secondary)', textAlign: 'center' }}>
+        Sandbox test card only: 4242 4242 4242 4242. No real financial transaction is performed.
       </div>
 
       {message && (
-        <div className={`checkout-msg ${isError ? 'msg-error' : 'msg-success'}`}>
-          {message}
-        </div>
+        <div className={`checkout-msg ${isError ? 'msg-error' : 'msg-success'}`}>{message}</div>
       )}
     </form>
   );
 };
 
 export default function Checkout() {
-  const [clientSecret, setClientSecret] = useState("");
+  const [clientSecret, setClientSecret] = useState('');
+  const [apiError, setApiError] = useState('');
   const location = useLocation();
+  const navigate = useNavigate();
   const queryParams = new URLSearchParams(location.search);
   const plan = queryParams.get('plan') || 'Pro';
-  const amount = plan === 'Enterprise' ? 15000 : 2999; 
+  const amount = plan === 'Enterprise' ? 15000 : plan === 'Starter' ? 0 : 2999;
+  const token = localStorage.getItem('rewireToken');
+
+  const staticReason =
+    amount === 0
+      ? 'Starter is a free illustrative prototype tier and does not require Stripe checkout.'
+      : !token
+        ? 'Stripe sandbox checkout requires signing in with a running backend server configured with a Stripe test secret key.'
+        : '';
 
   useEffect(() => {
-    const token = localStorage.getItem('rewireToken');
+    if (amount === 0 || !token) return;
 
-    fetch("/api/payment/create-intent", {
-      method: "POST",
-      headers: { 
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${token}` 
+    fetch('/api/payment/create-intent', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ amountInRupees: amount }),
     })
-      .then((res) => res.json())
-      .then((data) => setClientSecret(data.clientSecret))
-      .catch(err => console.error("Payment intent error:", err));
-  }, [amount]);
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Intent error'))))
+      .then((data) => {
+        if (data.clientSecret) setClientSecret(data.clientSecret);
+        else setApiError('Stripe test client secret was not returned by the backend.');
+      })
+      .catch(() => {
+        setApiError(
+          'Payment backend is not connected in static preview mode. Start rewire-backend with STRIPE_SECRET_KEY to test Stripe sandbox checkout.'
+        );
+      });
+  }, [amount, token]);
+
+  const offlineReason = staticReason || apiError;
 
   return (
     <div className="checkout-page">
@@ -105,9 +133,17 @@ export default function Checkout() {
           <CheckoutForm amount={amount} planName={plan} />
         </Elements>
       ) : (
-        <div className="checkout-card" style={{textAlign: 'center'}}>
-          <p className="sh-md" style={{color: 'var(--teal)'}}>Initialising Secure Gateway...</p>
-          <p className="sub" style={{marginTop: '10px'}}>Connecting to Stripe servers</p>
+        <div className="checkout-card" style={{ textAlign: 'center' }}>
+          <div className="demo-pill" style={{ marginBottom: '14px' }}>
+            Stripe Sandbox Preview
+          </div>
+          <h2 className="checkout-title">{plan} Tier Preview</h2>
+          <p className="sub" style={{ fontSize: '14px', marginTop: '10px', marginBottom: '22px' }}>
+            {offlineReason || 'Initialising Stripe test session...'}
+          </p>
+          <button type="button" className="btn btn-teal" onClick={() => navigate('/recycler')}>
+            ← Return to Partner Portal
+          </button>
         </div>
       )}
     </div>
